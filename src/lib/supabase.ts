@@ -13,17 +13,9 @@
 
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.error(
-    '[Supabase] Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in .env.\n' +
-    'Get them from: Supabase → Project Settings → API'
-  );
-}
-
+const {url:supabaseUrl,key:supabaseAnonKey} = window.vidyaConfig;
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  global: {fetch: (input,init) => fetch(input, {...init, signal:init?.signal || AbortSignal.timeout(20000)})},
   auth: {
     persistSession: true,      // Keep user logged in across refreshes
     autoRefreshToken: true,    // Auto-renew JWT before it expires

@@ -135,7 +135,7 @@ const StudyPlanner: React.FC = () => {
 
             const newPlan: StudyPlan = {
                 ...result,
-                id: Date.now().toString(),
+                id: crypto.randomUUID(),
                 createdAt: new Date().toISOString(),
                 curriculum,
                 subject,
@@ -148,7 +148,7 @@ const StudyPlanner: React.FC = () => {
                 setIsPlanSaved(true);
                 toast.success("Study plan generated & auto-saved to your dashboard!");
             } catch (saveErr) {
-                console.error("Auto-save study plan failed:", saveErr);
+                toast.error("Plan created but not saved. Retry saving before leaving.");
             }
 
         } catch (err: any) {
@@ -213,64 +213,35 @@ const StudyPlanner: React.FC = () => {
         }
     };
 
-    const handleToggleTask = useCallback((weekIndex: number, day: string, taskIndex: number) => {
-        setPlan(prevPlan => {
-            if (!prevPlan) return null;
-
-            const updatedPlan = JSON.parse(JSON.stringify(prevPlan)) as StudyPlan;
-
-            const week = updatedPlan.weekly_plans[weekIndex];
-            if (!week) return prevPlan;
-
-            const dayTasks = week.daily_tasks.find(d => d.day === day);
-            if (dayTasks && dayTasks.tasks[taskIndex]) {
-                const task = dayTasks.tasks[taskIndex];
-
-                // If user is trying to mark a task as complete, check if it's for today.
-                if (!task.completed) {
-                    // Log the real-life date!
-                    task.completedAt = new Date().toISOString();
-                } else {
-                    task.completedAt = undefined;
-                }
-
-                task.completed = !task.completed;
-
-                // Fire and forget auto-save
-                saveStudyPlan(updatedPlan).catch(console.error);
-                return updatedPlan;
-            }
-            return prevPlan;
+    const applyEdit = useCallback((updated:StudyPlan) => {
+        setPlan(updated);
+        saveStudyPlan(updated).then(()=>setIsPlanSaved(true)).catch(()=>{
+            setIsPlanSaved(false);
+            toast.error('Your edit was not saved. Retry saving before leaving.');
         });
-    }, []);
+    },[]);
 
-    const handleReorderTask = useCallback((weekIndex: number, sourceDay: string, sourceIndex: number, destDay: string, destIndex: number) => {
-        setPlan(prevPlan => {
-            if (!prevPlan) return null;
+    const handleToggleTask = useCallback((weekIndex:number, day:string, taskIndex:number) => {
+        if (!plan) return;
+        const updated = structuredClone(plan);
+        const task = updated.weekly_plans[weekIndex]?.daily_tasks.find(d=>d.day===day)?.tasks[taskIndex];
+        if (!task) return;
+        task.completed = !task.completed;
+        task.completedAt = task.completed ? new Date().toISOString() : undefined;
+        applyEdit(updated);
+    },[plan,applyEdit]);
 
-            const updatedPlan = JSON.parse(JSON.stringify(prevPlan)) as StudyPlan;
-            const week = updatedPlan.weekly_plans[weekIndex];
-            if (!week) return prevPlan;
-
-            const sourceDayPlan = week.daily_tasks.find(d => d.day === sourceDay);
-            const destDayPlan = week.daily_tasks.find(d => d.day === destDay);
-
-            if (sourceDayPlan && destDayPlan) {
-                // Remove from source
-                const [movedTask] = sourceDayPlan.tasks.splice(sourceIndex, 1);
-                // Insert at destination
-                destDayPlan.tasks.splice(destIndex, 0, movedTask);
-
-                // Keep history updated if it was saved
-                if (isPlanSaved) {
-                    saveStudyPlan(updatedPlan).catch(console.error);
-                }
-
-                return updatedPlan;
-            }
-            return prevPlan;
-        });
-    }, [isPlanSaved]);
+    const handleReorderTask = useCallback((weekIndex:number, sourceDay:string, sourceIndex:number, destDay:string, destIndex:number) => {
+        if (!plan) return;
+        const updated = structuredClone(plan);
+        const days = updated.weekly_plans[weekIndex]?.daily_tasks;
+        const source = days?.find(d=>d.day===sourceDay)?.tasks;
+        const dest = days?.find(d=>d.day===destDay)?.tasks;
+        if(!source?.[sourceIndex] || !dest || destIndex<0 || destIndex>dest.length) return;
+        const [task] = source.splice(sourceIndex,1);
+        dest.splice(destIndex,0,task);
+        applyEdit(updated);
+    },[plan,applyEdit]);
 
     return (
         <div className="p-4 md:p-6 space-y-6 max-w-6xl mx-auto">

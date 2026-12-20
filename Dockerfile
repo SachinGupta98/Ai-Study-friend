@@ -1,16 +1,15 @@
-FROM python:3.11-slim
-
+FROM node:24-slim AS frontend
 WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build && node --experimental-strip-types --test tests/*.mjs
 
-# Install deps first (cache layer)
+FROM python:3.11-slim
+WORKDIR /app/backend
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir --upgrade -r requirements.txt
-
-# Copy backend source
+RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ .
-
-# Koyeb/cloud platforms inject $PORT at runtime (default 8000)
+COPY --from=frontend /app/dist /app/dist
 EXPOSE 8000
-
-# Use shell form so $PORT env var is expanded at container start
-CMD uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}
+CMD ["sh","-c","exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

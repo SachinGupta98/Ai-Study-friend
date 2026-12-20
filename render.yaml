@@ -1,66 +1,23 @@
-# ── Vidya AI — Render Deployment (Supabase DB) ────────────────────────────────
-# Database is hosted on Supabase — no Render DB needed.
-# Set DATABASE_URL manually in the Render dashboard (see instructions below).
-
 services:
   - type: web
     name: vidya-ai
     runtime: python
     plan: free
-    buildCommand: "bash build.sh"
-    startCommand: "cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT"
+    buildCommand: bash build.sh
+    startCommand: cd backend && uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
-        value: "3.11.9"
-
+        value: "3.11.11"
       - key: NODE_VERSION
-        value: "20"
-
-      # ⚠️  Set this in the Render dashboard → Environment → DATABASE_URL
-      # Copy from: Supabase → Project → Settings → Database → Connection String
-      # Use the "URI" format and APPEND ?sslmode=require at the end:
-      # postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres?sslmode=require
+        value: "24"
       - key: DATABASE_URL
         sync: false
-
-      # ⚠️  Set this in the Render dashboard too (your JWT secret key)
-      - key: SECRET_KEY
-        sync: false
-
-      - key: ALGORITHM
-        value: HS256
-
-      - key: ACCESS_TOKEN_EXPIRE_MINUTES
-        value: "10080"
-
-      # Change to your Render app URL after first deploy (e.g. https://vidya-ai.onrender.com)
-      - key: FRONTEND_ORIGIN
-        value: "*"
-
-      # ⚠️  Set these in the Render dashboard (baked into the Vite frontend bundle at build time)
-      - key: VITE_GROQ_API_KEY
-        sync: false
-
-      - key: VITE_GROQ_MODEL
-        value: "openai/gpt-oss-120b"
-
-      - key: VITE_GEMINI_API_KEY
-        sync: false
-
-      - key: VITE_API_URL
-        value: "/api"
-
-      # ⚠️  Supabase Auth (Frontend & Backend)
-      - key: VITE_SUPABASE_URL
-        value: "https://ozkcrhkfetaiwcxnlkvz.supabase.co"
-
       - key: SUPABASE_URL
-        value: "https://ozkcrhkfetaiwcxnlkvz.supabase.co"
-
-      - key: VITE_SUPABASE_ANON_KEY
         sync: false
-
-      # ⚠️  Supabase JWT Secret (Backend — used to verify Supabase tokens in FastAPI)
-      # Get from: Supabase → Project Settings → API → JWT Settings → JWT Secret
-      - key: SUPABASE_JWT_SECRET
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
         sync: false

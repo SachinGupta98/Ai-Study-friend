@@ -69,7 +69,7 @@ const FlashcardPanel: React.FC<FlashcardPanelProps> = ({ deck, onUpdateDeck, onC
         return deck.cards.filter(c => c.nextReviewDate.split('T')[0] <= today);
     }, [deck.cards]);
 
-    const reviewCards = dueCards.length > 0 ? dueCards : deck.cards;
+    const [reviewCards,setQueue] = useState<Flashcard[]>([]);
     const currentCard = reviewCards[currentIndex];
 
     const handleRate = (quality: 0 | 1 | 2 | 3) => {
@@ -87,6 +87,7 @@ const FlashcardPanel: React.FC<FlashcardPanelProps> = ({ deck, onUpdateDeck, onC
     };
 
     const handleRestart = () => {
+        setQueue(deck.cards);
         setCurrentIndex(0);
         setIsFlipped(false);
         setSessionDone(false);
@@ -113,7 +114,7 @@ const FlashcardPanel: React.FC<FlashcardPanelProps> = ({ deck, onUpdateDeck, onC
                     </div>
                     <div className="flex items-center gap-2">
                         <button
-                            onClick={() => { setView('review'); setCurrentIndex(0); setIsFlipped(false); setSessionDone(false); setReviewedCount(0); }}
+                            disabled={!deck.cards.length} onClick={() => { setQueue(dueCards.length ? dueCards : deck.cards); setView('review'); setCurrentIndex(0); setIsFlipped(false); setSessionDone(false); setReviewedCount(0); }}
                             className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[var(--color-accent-bg)] text-[var(--color-text-on-accent)] hover:bg-[var(--color-accent-bg-hover)] transition"
                         >
                             {dueCards.length > 0 ? `Review ${dueCards.length} Due` : 'Review All'}

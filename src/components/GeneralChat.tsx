@@ -56,7 +56,11 @@ const GeneralChat: React.FC = () => {
     useEffect(() => {
         // This effect runs once on mount to load history.
         const loadHistory = async () => {
-            const initialMessages = await getCompanionChatHistory();
+            const initialMessages = await getCompanionChatHistory().catch(()=>{
+                setChatError('Could not load history. Reload before sending a new message.');
+                return null;
+            });
+            if (!initialMessages) return;
             if (initialMessages && initialMessages.length > 0) {
                 setMessages(initialMessages);
             } else {
@@ -162,7 +166,8 @@ const GeneralChat: React.FC = () => {
             }
             // Auto-save after every complete AI response (survives page refresh)
             if (responseText) {
-                const msgsToSave = messagesRef.current.map(m => ({ ...m, image: m.image?.startsWith('blob:') ? undefined : m.image }));
+                const complete:ChatMessage[] = [...currentHistory,newMessage,{role:'model',text:responseText,sources}];
+                const msgsToSave = complete.map(m => ({ ...m, image: m.image?.startsWith('blob:') ? undefined : m.image }));
                 saveCompanionChatHistory(msgsToSave).catch(console.error);
             }
         } catch (error) {
@@ -177,6 +182,9 @@ const GeneralChat: React.FC = () => {
         if (!lastUserMessageRef.current) return;
 
         const lastMessage = lastUserMessageRef.current;
+        const pos = messages.lastIndexOf(lastMessage);
+        if(pos<0) return;
+        const currentHistory = messages.slice(0,pos);
         const { text, image } = lastMessage;
 
         let imagePayload: { base64: string, mimeType: string } | undefined = undefined;
@@ -197,12 +205,12 @@ const GeneralChat: React.FC = () => {
         setIsTyping(true);
         setChatError(null);
         try {
-            const stream = await getGeneralChatResponseStream(messages, text, imagePayload);
+            const stream = await getGeneralChatResponseStream(currentHistory, text, imagePayload);
             let responseText = '';
             const sources: GroundingSource[] = [];
             const sourceUrls = new Set<string>();
 
-            setMessages(prev => [...prev, { role: 'model', text: '', image: undefined }]);
+            setMessages([...currentHistory,lastMessage,{role:'model',text:''}]);
 
             for await (const chunk of stream) {
                 responseText += chunk.text;
@@ -228,6 +236,12 @@ const GeneralChat: React.FC = () => {
                     };
                     return newMessages;
                 });
+            }
+            // Auto-save after every complete AI response (survives page refresh)
+            if (responseText) {
+                const complete:ChatMessage[] = [...currentHistory,lastMessage,{role:'model',text:responseText,sources}];
+                const msgsToSave = complete.map(m => ({ ...m, image: m.image?.startsWith('blob:') ? undefined : m.image }));
+                saveCompanionChatHistory(msgsToSave).catch(console.error);
             }
         } catch (error) {
             console.error("Error from AI companion on retry:", error);

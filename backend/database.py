@@ -33,6 +33,8 @@ if is_supabase and "sslmode" not in DATABASE_URL:
 
 # connect_args for psycopg2 — ensures SSL is enforced at the driver level too
 connect_args = {"sslmode": "require"} if is_supabase else {}
+if DATABASE_URL.startswith("postgresql"):
+    connect_args["connect_timeout"] = 8
 
 engine = create_engine(
     DATABASE_URL,

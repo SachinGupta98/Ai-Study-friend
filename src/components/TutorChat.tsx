@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { exportChatToPdf } from '../utils/pdfExportService';
 import { getTutorResponseStream, formatCode, generateQuiz, generateFlashcards } from '../services/geminiService';
@@ -142,7 +143,11 @@ const TutorChat: React.FC = () => {
     };
 
     const handleStartSession = useCallback(async () => {
-        const history = await getTutorChatHistory();
+        const history = await getTutorChatHistory().catch(() => {
+            toast.error('Could not load tutor history. Please try again.');
+            return null;
+        });
+        if (!history) return;
         const savedSessions = history
             .filter(s => s.curriculum === curriculum && s.subject === subject)
             .sort((a, b) => new Date(b.lastUpdatedAt).getTime() - new Date(a.lastUpdatedAt).getTime());
@@ -162,7 +167,7 @@ const TutorChat: React.FC = () => {
                 initialMessage = `Hi! I'm Vidya AI, your expert coding mentor for ${subject}. Ask me to explain a concept, debug your code, or show you best practices!`;
             }
             setMessages([{ role: 'model', text: initialMessage, image: undefined }]);
-            setCurrentSessionId(`session-${Date.now()}`); // Create a new unique ID
+            setCurrentSessionId(`session-${crypto.randomUUID()}`); // Create a new unique ID
         }
 
         setIsSessionStarted(true);
@@ -189,7 +194,7 @@ const TutorChat: React.FC = () => {
     }, [isSessionStarted]);
 
     const handleNewChat = useCallback(() => {
-        const newSessionId = `session-${Date.now()}`;
+        const newSessionId = `session-${crypto.randomUUID()}`;
         setCurrentSessionId(newSessionId);
 
         const { curriculum, subject } = sessionDetailsRef.current;
@@ -297,7 +302,7 @@ const TutorChat: React.FC = () => {
 
             // Auto-save after every complete AI response (survives page refresh)
             if (sessionDetailsRef.current.id && responseText) {
-                const currentMsgs = messagesRef.current;
+                const currentMsgs:ChatMessage[] = [...currentHistory,newMessage,{role:'model',text:responseText}];
                 const msgsToSave = currentMsgs.map(m => ({ ...m, image: m.image?.startsWith('blob:') ? undefined : m.image }));
                 saveTutorChatSession({
                     id: sessionDetailsRef.current.id,
@@ -305,6 +310,7 @@ const TutorChat: React.FC = () => {
                     subject: sessionDetailsRef.current.subject,
                     lastUpdatedAt: new Date().toISOString(),
                     messages: msgsToSave,
+                    flashcardDecks:flashcardDecksRef.current,
                 }).catch(console.error);
             }
         } catch (error) {
@@ -367,6 +373,9 @@ const TutorChat: React.FC = () => {
         if (!lastUserMessageRef.current) return;
 
         const lastMessage = lastUserMessageRef.current;
+        const pos = messages.lastIndexOf(lastMessage);
+        if(pos<0) return;
+        const currentHistory = messages.slice(0,pos);
         const { text, image } = lastMessage;
 
         let imagePayload: { base64: string, mimeType: string } | undefined = undefined;
@@ -390,12 +399,12 @@ const TutorChat: React.FC = () => {
             const stream = await getTutorResponseStream(
                 sessionDetailsRef.current.curriculum,
                 sessionDetailsRef.current.subject,
-                messages,
+                currentHistory,
                 text,
                 imagePayload
             );
             let responseText = '';
-            setMessages(prev => [...prev, { role: 'model', text: '', image: undefined }]);
+            setMessages([...currentHistory,lastMessage,{role:'model',text:''}]);
 
             for await (const chunk of stream) {
                 responseText += chunk.text;
@@ -404,6 +413,19 @@ const TutorChat: React.FC = () => {
                     newMessages[newMessages.length - 1] = { role: 'model', text: responseText, image: undefined };
                     return newMessages;
                 });
+            }
+            // Auto-save after every complete AI response (survives page refresh)
+            if (sessionDetailsRef.current.id && responseText) {
+                const currentMsgs:ChatMessage[] = [...currentHistory,lastMessage,{role:'model',text:responseText}];
+                const msgsToSave = currentMsgs.map(m => ({ ...m, image: m.image?.startsWith('blob:') ? undefined : m.image }));
+                saveTutorChatSession({
+                    id: sessionDetailsRef.current.id,
+                    curriculum: sessionDetailsRef.current.curriculum,
+                    subject: sessionDetailsRef.current.subject,
+                    lastUpdatedAt: new Date().toISOString(),
+                    messages: msgsToSave,
+                    flashcardDecks:flashcardDecksRef.current,
+                }).catch(console.error);
             }
         } catch (error) {
             console.error("Error from AI tutor on retry:", error);
@@ -534,9 +556,11 @@ const TutorChat: React.FC = () => {
             quizTitle: `Quiz on ${sessionDetailsRef.current.subject} (${sessionDetailsRef.current.curriculum})`,
             score: score,
             totalQuestions: quiz.questions.length,
+            missed: quiz.questions.filter((q,i)=>userAnswers[i]!==q.correct_answer)
+              .map(q=>({question:q.question, answer:q.correct_answer, explanation:q.explanation})),
             completedAt: new Date().toISOString()
         };
-        saveQuizResult(quizRecord);
+        saveQuizResult(quizRecord).catch(()=>toast.error('Quiz result could not be saved.'));
         setQuizCompleted(true);
     };
 

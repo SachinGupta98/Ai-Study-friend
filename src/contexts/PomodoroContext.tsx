@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import { soundscape, SoundscapeType } from '../services/soundscapeService';
 import { saveFocusSession } from '../services/authService';
@@ -14,6 +15,7 @@ export const PHASE_CONFIG: Record<PomodoroPhase, { label: string; duration: numb
 interface PomodoroContextType {
     phase: PomodoroPhase;
     timeLeft: number;
+    workMinutes: number;
     isRunning: boolean;
     pomodoroCount: number;
     isPanelOpen: boolean;
@@ -60,6 +62,7 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
     const [currentSoundscape, setCurrentSoundscape] = useState<SoundscapeType>('none');
     const [soundVolume, setSoundVolume] = useState(0.4);
 
+    const [workMinutes,setWorkMinutes] = useState(25);
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
     const formatTime = (secs: number) => {
@@ -73,7 +76,7 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
             const newCount = pomodoroCount + 1;
             setPomodoroCount(newCount);
             // Record focus session to database to update streak, heatmap, and study time
-            saveFocusSession(25).catch(console.error);
+            saveFocusSession(workMinutes).then(()=>window.dispatchEvent(new Event('focus-saved'))).catch(()=>toast.error('Could not save your focus session.'));
 
             if (newCount % 4 === 0) {
                 setPhase('long_break');
@@ -86,28 +89,26 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
             }
         } else {
             setPhase('work');
-            setTimeLeft(PHASE_CONFIG.work.duration);
+            setTimeLeft(workMinutes * 60);
             playBeep('work');
         }
         setIsRunning(false);
-    }, [pomodoroCount]);
+    }, [pomodoroCount,workMinutes]);
 
+    const remaining = useRef(timeLeft);
+    remaining.current = timeLeft;
+    useEffect(() => () => soundscape.stop(), []);
     useEffect(() => {
-        if (isRunning) {
-            intervalRef.current = setInterval(() => {
-                setTimeLeft(prev => {
-                    if (prev <= 1) {
-                        clearInterval(intervalRef.current!);
-                        setIsRunning(false);
-                        goToNextPhase(phase);
-                        return 0;
-                    }
-                    return prev - 1;
-                });
-            }, 1000);
-        } else {
-            clearInterval(intervalRef.current!);
-        }
+        if (!isRunning) return;
+        const end = Date.now() + remaining.current * 1000;
+        intervalRef.current = setInterval(() => {
+            const left = Math.ceil((end - Date.now()) / 1000);
+            if (left > 0) setTimeLeft(left);
+            else {
+                clearInterval(intervalRef.current!);
+                goToNextPhase(phase);
+            }
+        }, 250);
         return () => clearInterval(intervalRef.current!);
     }, [isRunning, phase, goToNextPhase]);
 
@@ -121,7 +122,8 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
     const reset = () => {
         setIsRunning(false);
         setPhase('idle');
-        setTimeLeft(PHASE_CONFIG.work.duration);
+        setWorkMinutes(25);
+        setTimeLeft(1500);
         soundscape.stop();
         setCurrentSoundscape('none');
     };
@@ -129,6 +131,7 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
     const setPreset = (minutes: number, targetPhase: PomodoroPhase) => {
         setIsRunning(false);
         setPhase(targetPhase);
+        if(targetPhase==='work') setWorkMinutes(minutes);
         setTimeLeft(minutes * 60);
     };
 
@@ -152,7 +155,7 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
         <PomodoroContext.Provider
             value={{
                 phase,
-                timeLeft,
+                timeLeft, workMinutes,
                 isRunning,
                 pomodoroCount,
                 isPanelOpen,

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from dotenv import load_dotenv
 
 from database import Base, engine
-from routers import auth, plans, sessions, chats, stats
+from routers import status, ai, auth, plans, sessions, chats, stats
 
 load_dotenv()
 
@@ -23,19 +23,18 @@ except Exception as e:
 app = FastAPI(
     title="Vidya AI — Study Assistant Backend",
     description="REST API powering the AI Study Assistant frontend (React/Vite).",
-    version="2.0.0",
+    version="2.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
 )
 
 # ── CORS ─────────────────────────────────────────────────────────────────────
-# Allow all origins — safe because the frontend is served from this same server.
 # In a multi-domain setup, restrict this to your frontend domain.
-allowed_origins_env = os.getenv("FRONTEND_ORIGIN", "*")
+allowed_origins_env = os.getenv("FRONTEND_ORIGIN", "")
 allowed_origins = (
     ["*"]
     if allowed_origins_env == "*"
-    else [o.strip() for o in allowed_origins_env.split(",")]
+    else [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
     + [
         "http://localhost:5173",
         "http://localhost:5174",
@@ -47,13 +46,37 @@ allowed_origins = (
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 # ── Routers ───────────────────────────────────────────────────────────────────
+app.include_router(ai.router)
+app.include_router(status.router)
 app.include_router(auth.router)
+
+
+@app.get("/api/config")
+def public_config():
+    from auth import SUPABASE_URL
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+    from urllib.parse import urlsplit
+    import jwt
+    key = (os.getenv("SUPABASE_ANON_KEY") or os.getenv("VITE_SUPABASE_ANON_KEY") or "").strip()
+    url = urlsplit(SUPABASE_URL)
+    if url.scheme != "https" or not url.hostname or url.path or url.query or url.fragment or url.username:
+        raise HTTPException(503, "Set SUPABASE_URL to the HTTPS project origin.")
+    if not key.startswith("sb_publishable_"):
+        try:
+            claims = jwt.decode(key, options={"verify_signature": False})
+            if claims.get("role") != "anon" or (claims.get("ref") and url.hostname.endswith(".supabase.co") and claims["ref"] != url.hostname.split(".")[0]):
+                raise ValueError
+        except (jwt.PyJWTError, ValueError):
+            raise HTTPException(503, "Set a matching Supabase publishable or anon key.")
+    return JSONResponse({"url": SUPABASE_URL, "key": key}, headers={"Cache-Control": "no-store"})
+
 app.include_router(plans.router)
 app.include_router(sessions.router)
 app.include_router(chats.router)
@@ -92,7 +115,10 @@ if DIST_DIR.exists():
         if full_path.startswith("api/") or full_path.startswith("docs") or full_path.startswith("redoc"):
             from fastapi import HTTPException
             raise HTTPException(status_code=404, detail="Not found")
-        file_path = DIST_DIR / full_path
+        file_path = (DIST_DIR / full_path).resolve()
+        if not file_path.is_relative_to(DIST_DIR.resolve()):
+            from fastapi import HTTPException
+            raise HTTPException(404)
         if file_path.exists() and file_path.is_file():
             return FileResponse(file_path)
         return FileResponse(DIST_DIR / "index.html")

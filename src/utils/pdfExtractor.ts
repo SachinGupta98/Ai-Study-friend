@@ -3,8 +3,8 @@
  */
 import * as pdfjsLib from 'pdfjs-dist';
 
-// Configure worker using CDN to ensure compatibility in Vite bundling
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export interface ExtractedDoc {
     name: string;

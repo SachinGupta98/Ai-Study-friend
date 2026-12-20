@@ -11,7 +11,7 @@ On successful verification, the Supabase user UUID ('sub') is used to find or au
 the corresponding User record in PostgreSQL.
 """
 import os
-import bcrypt
+from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -33,19 +33,11 @@ load_dotenv()
 SUPABASE_URL = (
     os.getenv("SUPABASE_URL")
     or os.getenv("VITE_SUPABASE_URL")
-    or "https://ozkcrhkfetaiwcxnlkvz.supabase.co"
-).rstrip("/")
-
+    or ""
+).strip().rstrip("/")
 SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET", "")
-
-# Initialize JWKS client with key caching
-jwks_url = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
-jwks_client = PyJWKClient(jwks_url, cache_keys=True, max_cached_keys=16)
-
-# Legacy JWT Settings (kept for backward compatibility)
-SECRET_KEY = os.getenv("SECRET_KEY", "CHANGE-ME-IN-PRODUCTION")
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
+issuer = SUPABASE_URL + "/auth/v1"
+jwks_client = PyJWKClient(issuer + "/.well-known/jwks.json", timeout=8) if SUPABASE_URL else None
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -55,90 +47,23 @@ from models import User, UserStats
 
 # ── Password Hashing (legacy helpers) ─────────────────────────────────────────
 
-def hash_password(password: str) -> str:
-    pwd_bytes = password.encode("utf-8")
-    salt = bcrypt.gensalt()
-    return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    try:
-        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
-    except Exception:
-        return False
-
-
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
-        expires_delta if expires_delta else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    )
-    to_encode.update({"exp": expire})
-    return pyjwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-
-
-# ── Supabase JWT Verification (supports ES256, RS256, HS256) ──────────────────
-
 def verify_supabase_token(token: str) -> dict:
-    """
-    Decode and verify a Supabase-issued JWT.
-    Supports ES256, RS256 (via public JWKS) and HS256/symmetric (via SUPABASE_JWT_SECRET or SECRET_KEY).
-    """
+    if not jwks_client:
+        raise HTTPException(503, "Configure SUPABASE_URL.")
     try:
-        header = pyjwt.get_unverified_header(token)
-        alg = header.get("alg", "ES256")
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token format: {e}",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    try:
-        if alg in ["ES256", "RS256", "EdDSA"]:
-            # Verified with public key from Supabase JWKS
-            signing_key = jwks_client.get_signing_key_from_jwt(token)
-            payload = pyjwt.decode(
-                token,
-                signing_key.key,
-                algorithms=[alg, "ES256", "RS256", "EdDSA"],
-                options={"verify_aud": False},
-            )
-            return payload
+        alg = pyjwt.get_unverified_header(token).get("alg")
+        if alg in ("ES256", "RS256", "EdDSA"):
+            key = jwks_client.get_signing_key_from_jwt(token).key
+        elif alg == "HS256" and SUPABASE_JWT_SECRET:
+            key = SUPABASE_JWT_SECRET
         else:
-            # Symmetric secret fallback (HS256, HS384, HS512, etc.)
-            secret = SUPABASE_JWT_SECRET or SECRET_KEY
-            if not secret:
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="JWT secret is not configured on the server.",
-                )
-            payload = pyjwt.decode(
-                token,
-                secret,
-                algorithms=[alg, "HS256", "HS384", "HS512"],
-                options={"verify_aud": False},
-            )
-            return payload
-
-    except pyjwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired. Please log in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    except pyjwt.InvalidTokenError as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {e}",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token verification failed: {e}",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+            raise HTTPException(401, "Unsupported session signing method.")
+        return pyjwt.decode(token, key, algorithms=[alg], issuer=issuer,
+                            audience="authenticated", options={"require": ["sub", "exp"]})
+    except pyjwt.exceptions.PyJWKClientConnectionError:
+        raise HTTPException(503, "Cannot contact the sign-in service.")
+    except pyjwt.PyJWTError:
+        raise HTTPException(401, "Invalid or expired session. Sign in again.")
 
 
 def get_or_create_user_from_supabase(payload: dict, db: Session) -> User:
@@ -147,7 +72,7 @@ def get_or_create_user_from_supabase(payload: dict, db: Session) -> User:
     User row in our database using the Supabase UUID ('sub').
     """
     supabase_uid = payload.get("sub")
-    email = payload.get("email") or ""
+    email = payload.get("email") or None
 
     if not supabase_uid:
         raise HTTPException(status_code=401, detail="Invalid token: missing user ID.")
@@ -162,13 +87,17 @@ def get_or_create_user_from_supabase(payload: dict, db: Session) -> User:
             is_active=True,
         )
         db.add(user)
-        db.flush()
-
-        stats = UserStats(user_id=user.id, data={"quizHistory": []})
-        db.add(stats)
-        db.commit()
-        db.refresh(user)
-
+        try:
+            db.flush()
+            db.add(UserStats(user_id=user.id, data={"quizHistory": []}))
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            user = db.query(User).filter(User.username == supabase_uid).first()
+            if not user:
+                raise HTTPException(409, "Account conflict. Contact support.")
+    if not user.is_active:
+        raise HTTPException(403, "Account disabled.")
     return user
 
 

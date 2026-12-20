@@ -1,9 +1,10 @@
+import {checkedSchedule} from '../utils/schedule';
 // Note: Powered by Groq API with robust model fallback support
-import { Curriculum, Task, ChatMessage, WeeklyPlan, Quiz, StudyPlan } from '../types';
+import { Curriculum, ChatMessage, WeeklyPlan, Quiz, StudyPlan } from '../types';
 import { getOfficialSyllabusPromptSnippet } from '../data/syllabus2026_27';
 
-const GROQ_API_KEY = import.meta.env.VITE_GROQ_API_KEY;
-const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
+import { API_BASE, getToken } from './apiService';
+const GROQ_API_URL = API_BASE + "/ai/chat";
 const DEFAULT_MODEL = import.meta.env.VITE_GROQ_MODEL || "openai/gpt-oss-120b";
 
 const handleGroqError = (error: any, context: string): Error => {
@@ -14,7 +15,7 @@ const handleGroqError = (error: any, context: string): Error => {
     if (errorMessage.includes('model_decommissioned') || errorMessage.includes('decommissioned'))
         return new Error("This AI model has been retired. Please contact support.");
     if (errorMessage.includes('401') || errorMessage.includes('invalid_api_key'))
-        return new Error("Invalid API key. Please check your VITE_GROQ_API_KEY in .env");
+        return new Error("Session expired. Please sign in again.");
     // Surface the real Groq error message if available
     const groqDetail = error?.message?.match(/"message":"([^"]+)"/)?.[1];
     if (groqDetail) return new Error(groqDetail);
@@ -42,7 +43,9 @@ const cleanAndParseJson = (rawContent: string): any => {
 };
 
 const makeGroqRequest = async (payload: any) => {
-    const candidateModels = [
+    const token = await getToken();
+    if (!token) throw new Error("Sign in to use AI.");
+    const candidateModels = payload.model?.includes("scout") ? [payload.model] : [
         payload.model || DEFAULT_MODEL,
         DEFAULT_MODEL,
         "openai/gpt-oss-120b",
@@ -59,7 +62,7 @@ const makeGroqRequest = async (payload: any) => {
             const response = await fetch(GROQ_API_URL, {
                 method: "POST",
                 headers: {
-                    "Authorization": `Bearer ${GROQ_API_KEY}`,
+                    "Authorization": `Bearer ${token}`,
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify(currentPayload)
@@ -72,7 +75,7 @@ const makeGroqRequest = async (payload: any) => {
             const errText = await response.text();
             const isModelUnavailable =
                 response.status === 404 ||
-                response.status === 400 ||
+                errText.includes("model_decommissioned") ||
                 errText.includes("does not exist") ||
                 errText.includes("access to it") ||
                 errText.includes("decommissioned") ||
@@ -175,7 +178,7 @@ export const generateStudyPlan = async (curriculum: Curriculum, subject: string,
                 const tasks = rawTasks.map((t: any) => {
                     if (typeof t === 'string') return { text: t, completed: false };
                     if (t && typeof t === 'object') {
-                        return { text: t.text || t.task || t.title || String(t), completed: Boolean(t.completed) };
+                        return { text: t.text || t.task || t.title || String(t), completed: false };
                     }
                     return { text: String(t), completed: false };
                 });
@@ -194,7 +197,10 @@ export const generateStudyPlan = async (curriculum: Curriculum, subject: string,
         });
 
         const plan_title = parsedPlan.plan_title || parsedPlan.title || `${subject} (${curriculum}) Study Plan`;
-        const duration_weeks = Number(parsedPlan.duration_weeks || parsedPlan.duration || 4);
+        if (!transformedWeeklyPlans.some((w: WeeklyPlan)=>w.daily_tasks.some(day=>day.tasks.length))) {
+            throw new Error('The generated plan was empty. Please retry.');
+        }
+        const duration_weeks = transformedWeeklyPlans.length;
 
         return {
             plan_title,
@@ -454,6 +460,18 @@ export const adaptStudyPlan = async (weekPlan: WeeklyPlan, subject: string): Pro
     }
 };
 
+function parseQuiz(text:string): Quiz {
+    const quiz = cleanAndParseJson(text);
+    const questions = Array.isArray(quiz?.questions) ? quiz.questions.filter((q:any) =>
+        typeof q?.question === 'string' && q.question.trim() && q.question.length <= 4000 &&
+        Array.isArray(q.options) && q.options.length === 4 && new Set(q.options).size === 4 &&
+        q.options.every((v:unknown)=>typeof v === 'string' && v.trim() && v.length <= 4000) &&
+        q.options.includes(q.correct_answer) && typeof q.explanation === 'string' && q.explanation.length <= 6000
+    ).slice(0,5) : [];
+    if (!questions.length) throw new Error('No usable quiz questions returned. Generate another quiz.');
+    return {questions};
+}
+
 export const generateQuiz = async (curriculum: Curriculum, subject: string): Promise<Quiz> => {
     const syllabusSnippet = getOfficialSyllabusPromptSnippet(curriculum, subject);
     const prompt = `Generate a high-yield, 5-question multiple-choice quiz on ${curriculum} - ${subject}.
@@ -477,7 +495,7 @@ export const generateQuiz = async (curriculum: Curriculum, subject: string): Pro
         });
         const data = await response.json();
         const jsonText = data.choices[0]?.message?.content || "{}";
-        return cleanAndParseJson(jsonText);
+        return parseQuiz(jsonText);
     } catch (error) {
         throw handleGroqError(error, 'generateQuiz');
     }
@@ -508,7 +526,9 @@ export const reschedulePlan = async (currentPlan: StudyPlan): Promise<WeeklyPlan
 You are a highly intelligent, empathetic study coach AI. A student has missed some tasks in their study plan and needs you to reschedule them so they can catch up without feeling overwhelmed.
 
 Here is their current plan data in JSON format:
-${JSON.stringify(currentPlan, null, 2)}
+Today is ${new Date().toDateString()}. The plan began on ${currentPlan.createdAt}.
+${JSON.stringify(currentPlan.weekly_plans.map(w=>({...w,daily_tasks:w.daily_tasks.map(d=>({...d,tasks:d.tasks.filter(t=>!t.completed)}))})))}
+Use every supplied task exactly once with unchanged text. Keep week positions, including empty weeks. Completed tasks are restored separately.
 
 Your job is to identify tasks where "completed": false and their "taskDate" (if tracked) or logical position implies they are overdue. 
 Intelligently shift these incomplete tasks to future days within the existing weeks, or add an additional week if absolutely necessary. Ensure the daily workload remains balanced.
@@ -534,7 +554,7 @@ Respond ONLY with the raw JSON array. Do not include markdown formatting or expl
 
         const data = await response.json();
         const content = data.choices[0]?.message?.content || "[]";
-        return cleanAndParseJson(content);
+        return checkedSchedule(currentPlan.weekly_plans,cleanAndParseJson(content));
     } catch (error) {
         throw handleGroqError(error, 'reschedulePlan');
     }
@@ -653,7 +673,7 @@ ${trimmedContext}
         });
         const data = await response.json();
         const jsonText = data.choices[0]?.message?.content || "{}";
-        return cleanAndParseJson(jsonText);
+        return parseQuiz(jsonText);
     } catch (error) {
         throw handleGroqError(error, 'generateQuizFromDoc');
     }
