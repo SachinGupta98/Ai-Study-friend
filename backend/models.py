@@ -4,7 +4,9 @@ models.py — SQLAlchemy ORM models (maps to PostgreSQL tables)
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Column, String, Text, ForeignKey, DateTime, Boolean
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import Uuid as UUID, JSON
+from sqlalchemy.dialects.postgresql import JSONB
+Document = JSON().with_variant(JSONB(), "postgresql")
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -35,7 +37,7 @@ class StudyPlan(Base):
 
     id = Column(String(64), primary_key=True, index=True)  # e.g. "1718523600000"
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    data = Column(JSONB, nullable=False)           # Full StudyPlan JSON blob
+    data = Column(Document, nullable=False)           # Full StudyPlan JSON blob
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -47,7 +49,7 @@ class TutorSession(Base):
 
     id = Column(String(64), primary_key=True, index=True)  # e.g. "session-1718523600000"
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    data = Column(JSONB, nullable=False)           # Full TutorChatSession JSON blob
+    data = Column(Document, nullable=False)           # Full TutorChatSession JSON blob
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -59,7 +61,7 @@ class GeneralChat(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
-    data = Column(JSONB, nullable=False, default=lambda: {"messages": []})  # {"messages": [...]}
+    data = Column(Document, nullable=False, default=lambda: {"messages": []})  # {"messages": [...]}
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     owner = relationship("User", back_populates="general_chat")
@@ -70,7 +72,7 @@ class UserStats(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
-    data = Column(JSONB, nullable=False, default=lambda: {"quizHistory": []})  # {"quizHistory": [...]}
+    data = Column(Document, nullable=False, default=lambda: {"quizHistory": []})  # {"quizHistory": [...]}
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     owner = relationship("User", back_populates="user_stats")

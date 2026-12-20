@@ -97,11 +97,31 @@ class GeneralChatOut(BaseModel):
 
 # ── Stats Schemas ─────────────────────────────────────────────────────────────
 
+from pydantic import Field, model_validator
+
+
+class Miss(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    answer: str = Field(min_length=1, max_length=4000)
+    explanation: str = Field(max_length=6000)
+
+
 class QuizRecord(BaseModel):
-    quizTitle: str
-    score: int
-    totalQuestions: int
+    quizTitle: str = Field(min_length=1, max_length=500)
+    score: int = Field(ge=0)
+    totalQuestions: int = Field(ge=1, le=100)
     completedAt: str
+    missed: list[Miss] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def check_score(self):
+        if self.score + len(self.missed) > self.totalQuestions:
+            raise ValueError("Invalid score or missed question count")
+        return self
+
+
+class FocusRecord(BaseModel):
+    durationMinutes: int = Field(strict=True, ge=1, le=180)
 
 
 class SaveQuizResult(BaseModel):
@@ -117,6 +137,9 @@ class UserStatsOut(BaseModel):
     plansCreated: int
     studySessionsCount: int = 0
     totalStudyMinutes: int = 0
+    focusMinutes: int = 0
+    bestQuizScore: int = 0
+    recentQuizzes: list[dict] = Field(default_factory=list)
 
 
 # ── Forgot Password ───────────────────────────────────────────────────────────

@@ -100,6 +100,7 @@ export interface FlashcardDeck {
 
 export interface QuizRecord {
   quizTitle: string;
+  missed?: {question:string; answer:string; explanation:string}[];
   score: number;
   totalQuestions: number;
   completedAt: string;

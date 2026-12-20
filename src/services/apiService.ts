@@ -14,7 +14,7 @@ import { supabase } from '../lib/supabase';
 
 // Frontend and backend are served from the same domain in production.
 // Locally, Vite proxies /api to localhost:8000 (see vite.config.ts).
-const API_BASE = '/api';
+export const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 
 // ── Token helpers (Supabase manages its own storage — these are for compatibility) ──
 
@@ -79,8 +79,8 @@ export const apiFetch = async <T = any>(
 
   if (!response.ok) {
     // 401 means token expired or invalid → force logout
-    if (response.status === 401) {
-      await supabase.auth.signOut();
+    if (response.status === 401 && headers.Authorization === "Bearer " + await getToken()) {
+      await supabase.auth.signOut({scope:'local'});
       window.dispatchEvent(new Event('auth:logout'));
     }
     // Extract the detail message from FastAPI's error format
@@ -198,11 +198,7 @@ export const apiClearCompanionChat = async (): Promise<void> => {
 // ── Stats API Calls ───────────────────────────────────────────────────────────
 
 export const apiGetStats = async (): Promise<any | null> => {
-  try {
-    return await apiFetch('/stats');
-  } catch {
-    return null;
-  }
+  return apiFetch('/stats?tz=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'));
 };
 
 export const apiSaveQuizResult = async (result: any): Promise<void> => {
@@ -213,15 +209,5 @@ export const apiSaveQuizResult = async (result: any): Promise<void> => {
 };
 
 export const apiSaveFocusSession = async (durationMinutes: number = 25): Promise<void> => {
-  try {
-    await apiFetch('/stats/focus', {
-      method: 'POST',
-      body: JSON.stringify({
-        completedAt: new Date().toISOString(),
-        durationMinutes,
-      }),
-    });
-  } catch (err) {
-    console.error("Failed to save focus session:", err);
-  }
+  await apiFetch('/stats/focus', {method:'POST', body:JSON.stringify({durationMinutes})});
 };

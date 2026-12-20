@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { usePomodoro, PHASE_CONFIG, PomodoroPhase } from '../contexts/PomodoroContext';
+import { usePomodoro, PHASE_CONFIG } from '../contexts/PomodoroContext';
 import { SoundscapeType } from '../services/soundscapeService';
 
 const RADIUS = 36;
@@ -9,7 +9,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const PomodoroWidget: React.FC = () => {
     const {
         phase,
-        timeLeft,
+        timeLeft, workMinutes,
         isRunning,
         pomodoroCount,
         isPanelOpen,
@@ -27,7 +27,7 @@ const PomodoroWidget: React.FC = () => {
     if (!isPanelOpen) return null;
 
     const currentConfig = PHASE_CONFIG[phase];
-    const totalDuration = phase === 'idle' ? PHASE_CONFIG.work.duration : PHASE_CONFIG[phase].duration;
+    const totalDuration = phase === "idle" || phase === "work" ? workMinutes * 60 : PHASE_CONFIG[phase].duration;
     const progress = timeLeft / totalDuration;
     const strokeDashoffset = CIRCUMFERENCE * (1 - progress);
 

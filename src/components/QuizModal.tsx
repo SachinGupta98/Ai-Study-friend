@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import React, { useState } from 'react';
 import { Quiz, QuizRecord } from '../types';
 import { saveQuizResult } from '../services/authService';
@@ -38,9 +39,11 @@ const QuizModal: React.FC<QuizModalProps> = ({ quiz, curriculum, subject, onClos
                 quizTitle: `Quiz: ${subject} (${curriculum})`,
                 score: calculatedScore,
                 totalQuestions: quiz.questions.length,
+            missed: quiz.questions.filter((q,i)=>userAnswers[i]!==q.correct_answer)
+              .map(q=>({question:q.question, answer:q.correct_answer, explanation:q.explanation})),
                 completedAt: new Date().toISOString(),
             };
-            saveQuizResult(record).catch(console.error);
+            saveQuizResult(record).catch(()=>toast.error('Quiz result could not be saved.'));
         }
     };
 

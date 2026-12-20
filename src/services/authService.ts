@@ -8,6 +8,7 @@
  * The public API of every function is UNCHANGED so no other component file needs editing.
  */
 
+import {supabase} from '../lib/supabase';
 import { StudyPlan, TutorChatSession, ChatMessage, QuizRecord } from '../types';
 import {
     saveToken,
@@ -72,8 +73,20 @@ export const forgotPassword = async (username: string): Promise<string> => {
 
 // ── Study Plans ───────────────────────────────────────────────────────────────
 
+// Keep writes ordered during rapid toggles, and discard queued work after account changes.
+const writes = new Map<string,Promise<void>>();
 export const saveStudyPlan = async (plan: StudyPlan): Promise<void> => {
-    await apiUpsertPlan(plan);
+    const owner = (await supabase.auth.getSession()).data.session?.user.id;
+    if (!owner) throw new Error('Sign in to save.');
+    const key = owner + '/' + plan.id;
+    const previous = writes.get(key) || Promise.resolve();
+    const current = previous.catch(()=>{}).then(async ()=>{
+        if ((await supabase.auth.getSession()).data.session?.user.id !== owner) throw new Error('Account changed.');
+        await apiUpsertPlan(plan);
+    });
+    writes.set(key,current);
+    try { await current; }
+    finally { if(writes.get(key)===current) writes.delete(key); }
 };
 
 export const getStudyPlanHistory = async (): Promise<StudyPlan[]> => {

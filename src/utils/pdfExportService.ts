@@ -66,7 +66,7 @@ export const exportChatToPdf = (
     messages: ChatMessage[],
     subject: string,
     curriculum: string,
-    sessionTitle?: string
+    _sessionTitle?: string
 ) => {
     const doc = new jsPDF({
         orientation: 'portrait',

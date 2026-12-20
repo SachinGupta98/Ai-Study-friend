@@ -10,8 +10,15 @@
 
 import React, { useState, FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
+import {API_BASE} from '../services/apiService';
 import Spinner from './Spinner';
 import toast from 'react-hot-toast';
+
+function authError(err: Error) {
+  if (!navigator.onLine) return 'You are offline. Reconnect and try again.';
+  if (/fetch|network|timeout|aborted/i.test(err.message)) return 'Cannot reach Supabase. Check your connection or ask the administrator to check the project status and URL.';
+  return err.message || 'Sign-in failed. Please try again.';
+}
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 
@@ -22,6 +29,16 @@ interface AuthProps {
 }
 
 const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClose }) => {
+  const [diagnostic, report] = useState('');
+  const checkConnection = async () => {
+    report('Checking services…');
+    try {
+      const response = await fetch(API_BASE+'/status',{cache:'no-store',signal:AbortSignal.timeout(16000)});
+      if(!response.ok) throw new Error();
+      const data=await response.json();
+      report('Server to Supabase Auth: '+data.auth+' · Database: '+data.database+'.');
+    } catch {report('Could not reach Vidya. Check your network and retry.');}
+  };
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [fullName, setFullName] = useState('');
   const [studentClass, setStudentClass] = useState('Class 10th');
@@ -52,7 +69,7 @@ const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClo
         }
 
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email:email.trim(),
           password,
           options: {
             data: {
@@ -72,14 +89,14 @@ const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClo
           toast.success(`Welcome to Vidya AI, ${fullName.trim()}! 🎉`);
         }
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email:email.trim(), password });
         if (error) throw error;
         const displayName = data.user?.user_metadata?.full_name || data.user?.user_metadata?.name || data.user?.email?.split('@')[0] || 'Student';
         onAuthSuccess(displayName);
         toast.success(`Welcome back, ${displayName}!`);
       }
     } catch (err: any) {
-      toast.error(err.message ?? 'Something went wrong');
+      toast.error(authError(err),{duration:8000});
     } finally {
       setIsLoading(false);
     }
@@ -93,7 +110,7 @@ const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClo
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         // After clicking the link, Supabase redirects here so user can set new password
         redirectTo: `${window.location.origin}/reset-password`,
       });
@@ -101,7 +118,7 @@ const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClo
       setForgotSent(true);
       toast.success('Password reset email sent! Check your inbox.', { duration: 8000 });
     } catch (err: any) {
-      toast.error(err.message ?? 'Failed to send reset email');
+      toast.error(authError(err),{duration:8000});
     } finally {
       setIsLoading(false);
     }
@@ -122,7 +139,7 @@ const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClo
       if (error) throw error;
       // Browser will redirect to Google — no further action needed here
     } catch (err: any) {
-      toast.error(err.message ?? 'Google sign-in failed');
+      toast.error(authError(err),{duration:8000});
       setIsLoading(false);
     }
   };
@@ -218,6 +235,10 @@ const Auth: React.FC<AuthProps> = ({ onAuthSuccess, initialMode = 'login', onClo
           </p>
         </div>
 
+        <div className="text-xs text-center text-[var(--color-text-secondary)]">
+          <button type="button" onClick={checkConnection} className="underline">Check connection</button>
+          <p role="status">{diagnostic}</p>
+        </div>
         {/* Google Sign In */}
         <button
           type="button"

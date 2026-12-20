@@ -1,14 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Auth from './Auth';
-import { SparklesIcon } from './icons/SparklesIcon';
-import { BookOpenIcon } from './icons/BookOpenIcon';
-import { ChatBubbleIcon } from './icons/ChatBubbleIcon';
-import { DocumentIcon } from './icons/DocumentIcon';
-import { TrophyIcon } from './icons/TrophyIcon';
-import { FireIcon } from './icons/FireIcon';
-import { TimerIcon } from './icons/TimerIcon';
-import { CheckBadgeIcon } from './icons/CheckBadgeIcon';
 
 interface LandingPageProps {
   onAuthSuccess: (username: string) => void;
@@ -131,7 +123,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onAuthSuccess }) => {
                   Vidya<span className="text-cyan-400">AI</span>
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
-                  2026–27 Synced
+                  v2.1
                 </span>
               </div>
               <p className="text-[10px] text-slate-400 hidden sm:block">Next-Gen AI Study Companion</p>

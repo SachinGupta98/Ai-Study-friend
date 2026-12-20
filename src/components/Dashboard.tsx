@@ -86,9 +86,8 @@ const PlanHistoryItem: React.FC<{ plan: StudyPlan; onPlanUpdate: (updatedPlan: S
         setIsRescheduling(true);
         try {
             const newWeeklyPlans = await reschedulePlan(plan);
-            const updatedPlan = { ...plan, weekly_plans: newWeeklyPlans };
-            onPlanUpdate(updatedPlan);
-            toast.success("Tasks rescheduled successfully!");
+            const updatedPlan = { ...plan, weekly_plans: newWeeklyPlans, duration_weeks:newWeeklyPlans.length };
+            await onPlanUpdate(updatedPlan);
         } catch (error) {
             console.error("Reschedule failed:", error);
             toast.error("Failed to reschedule plan. Please try again later.");
@@ -127,7 +126,7 @@ const PlanHistoryItem: React.FC<{ plan: StudyPlan; onPlanUpdate: (updatedPlan: S
 
     return (
         <div className="bg-[var(--color-surface-primary)]/70 backdrop-blur-xl border border-[var(--color-border)] rounded-2xl p-5 transition-all duration-300 hover:border-cyan-500/40 hover:shadow-lg shadow-sm">
-            <button onClick={() => setIsExpanded(!isExpanded)} className="w-full text-left space-y-3 relative group">
+            <div role="button" tabIndex={0} aria-expanded={isExpanded} onKeyDown={e=>{if(e.target===e.currentTarget && (e.key==='Enter'||e.key===' ')){e.preventDefault();setIsExpanded(!isExpanded)}}} onClick={() => setIsExpanded(!isExpanded)} className="w-full text-left space-y-3 relative group">
                 <div className="flex justify-between items-start pr-12">
                     <div>
                         <div className="flex items-center gap-2">
@@ -157,20 +156,6 @@ const PlanHistoryItem: React.FC<{ plan: StudyPlan; onPlanUpdate: (updatedPlan: S
                         </button>
                     )}
                     <div className="flex items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                if (confirm("Clear all AI companion chat history? This cannot be undone.")) {
-                                    onClearCompanionChat();
-                                }
-                            }}
-                            className="px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-xl transition flex items-center gap-1.5"
-                            title="Clear companion conversation"
-                        >
-                            <TrashIcon className="w-3.5 h-3.5" />
-                            <span>Clear Chat</span>
-                        </button>
                         <div className={`w-8 h-8 rounded-xl bg-[var(--color-surface-secondary)] flex items-center justify-center text-[var(--color-text-secondary)] transition-transform ${isExpanded ? 'rotate-180' : ''}`}>
                             ▼
                         </div>
@@ -190,7 +175,7 @@ const PlanHistoryItem: React.FC<{ plan: StudyPlan; onPlanUpdate: (updatedPlan: S
                         <span className="font-bold text-cyan-400">{progress}% Complete</span>
                     </div>
                 </div>
-            </button>
+            </div>
 
             {isExpanded && (
                 <div className="mt-4 pt-4 border-t border-[var(--color-border)] space-y-4">
@@ -229,7 +214,7 @@ const ChatHistoryItem: React.FC<{
 
     return (
         <div className="bg-[var(--color-surface-primary)]/70 backdrop-blur-xl border border-[var(--color-border)] rounded-2xl p-5 transition-all duration-300 hover:border-cyan-500/40 hover:shadow-lg shadow-sm">
-            <button onClick={() => setIsExpanded(!isExpanded)} className="w-full text-left">
+            <div role="button" tabIndex={0} aria-expanded={isExpanded} onKeyDown={e=>{if(e.target===e.currentTarget && (e.key==='Enter'||e.key===' ')){e.preventDefault();setIsExpanded(!isExpanded)}}} onClick={() => setIsExpanded(!isExpanded)} className="w-full text-left">
                 <div className="flex justify-between items-start">
                     <div className="flex-1 pr-4">
                         <div className="flex items-center gap-2">
@@ -264,7 +249,7 @@ const ChatHistoryItem: React.FC<{
                         </div>
                     </div>
                 </div>
-            </button>
+            </div>
             {isExpanded && (
                 <div className="mt-4 pt-4 border-t border-[var(--color-border)] max-h-96 overflow-y-auto p-3 space-y-3 bg-[var(--color-surface-secondary)]/40 rounded-2xl">
                     {session.messages.map((msg, index) => (
@@ -303,6 +288,20 @@ const CompanionChatHistoryItem: React.FC<{
             </button>
             {isExpanded && (
                 <div className="mt-4 pt-4 border-t border-[var(--color-border)] max-h-96 overflow-y-auto p-3 space-y-3 bg-[var(--color-surface-secondary)]/40 rounded-2xl">
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                if (confirm("Clear all AI companion chat history? This cannot be undone.")) {
+                                    onClearCompanionChat();
+                                }
+                            }}
+                            className="px-2.5 py-1 text-xs font-semibold text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-xl transition flex items-center gap-1.5"
+                            title="Clear companion conversation"
+                        >
+                            <TrashIcon className="w-3.5 h-3.5" />
+                            <span>Clear Chat</span>
+                        </button>
                     {messages.map((msg, index) => (
                         msg.role === 'user' ? <UserMessage key={index} text={msg.text} image={msg.image} /> : <ModelMessage key={index} message={msg} />
                     ))}
@@ -314,7 +313,12 @@ const CompanionChatHistoryItem: React.FC<{
 
 // --- Main Dashboard ---
 
+import Review from './Review';
+import type {QuizRecord} from '../types';
 interface UserStats {
+    focusMinutes: number;
+    bestQuizScore: number;
+    recentQuizzes: QuizRecord[];
     currentStreak: number;
     totalTasksCompleted: number;
     quizzesTaken: number;
@@ -377,6 +381,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             }
         };
         fetchData();
+        window.addEventListener('focus-saved',fetchData);
+        return ()=>window.removeEventListener('focus-saved',fetchData);
     }, []);
 
     const handleDeleteSession = useCallback(async (sessionId: string) => {
@@ -422,9 +428,13 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
     const handlePlanUpdate = useCallback(async (updatedPlan: StudyPlan) => {
         setPlans(prevPlans => prevPlans.map(p => p.id === updatedPlan.id ? updatedPlan : p));
-        await saveStudyPlan(updatedPlan);
-        const newStats = await getUserStats();
-        setStats(newStats);
+        try {
+            await saveStudyPlan(updatedPlan);
+        } catch {
+            toast.error('Plan changes could not be saved. Reload to restore saved progress.');
+            return;
+        }
+        getUserStats().then(setStats).catch(()=>toast.error('Plan saved. Statistics could not refresh.'));
     }, []);
 
     const handleToggleTaskForToday = useCallback(async (planId: string, weekIndex: number, day: string, taskIndex: number) => {
@@ -510,7 +520,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         { icon: <FireIcon className="w-8 h-8" />, title: "7-Day Streak", description: "Maintain a study streak for 7 days.", unlocked: stats.currentStreak >= 7 },
         { icon: <BookOpenIcon className="w-8 h-8" />, title: "Active Scholar", description: "Engage in 3 interactive AI study sessions.", unlocked: (stats.studySessionsCount || 0) >= 3 },
         { icon: <CheckBadgeIcon className="w-8 h-8" />, title: "Task Master", description: "Complete 10 roadmap tasks.", unlocked: stats.totalTasksCompleted >= 10 },
-        { icon: <TrophyIcon className="w-8 h-8" />, title: "Quiz Whiz", description: "Complete a quiz with at least 70% accuracy.", unlocked: stats.quizzesTaken >= 1 && stats.averageQuizScore >= 70 },
+        { icon: <TrophyIcon className="w-8 h-8" />, title: "Quiz Whiz", description: "Complete a quiz with at least 70% accuracy.", unlocked: stats.quizzesTaken >= 1 && stats.bestQuizScore >= 70 },
     ] : [];
 
     if (isLoading) {
@@ -520,7 +530,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     if (!stats) {
         return (
             <div className="p-8 text-center text-[var(--color-text-secondary)]">
-                <p className="mb-2">Could not load user statistics.</p>
+                <p className="mb-2">Could not load user statistics.</p><button className="underline" onClick={()=>location.reload()}>Reload Vidya</button>
                 {statsErrorMsg && <p className="text-xs text-[var(--color-danger-text)] font-mono">{statsErrorMsg}</p>}
             </div>
         );
@@ -665,6 +675,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 </div>
             </div>
 
+            <Review quizzes={stats.recentQuizzes} minutes={stats.focusMinutes}/>
             {/* AI Coach & Activity Matrix */}
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                 <div className="xl:col-span-1 h-full">
@@ -746,6 +757,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                                 </button>
                             </>
                         )}
+                        {activeTab === 'tutor' && <select aria-label="Sort tutor chats" className="rounded-lg bg-[var(--color-surface-secondary)] p-1 text-xs" value={chatSort} onChange={e=>setChatSort(e.target.value as ChatSort)}><option value="date">Date</option><option value="messages">Messages</option></select>}
                         {activeTab === 'tutor' && tutorChats.length > 0 && (
                             <button
                                 type="button"
